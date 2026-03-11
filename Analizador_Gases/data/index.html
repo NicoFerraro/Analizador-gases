@@ -1,0 +1,400 @@
+
+<!DOCTYPE HTML>
+<html>
+<head>
+  <title>Analizador de Gases - ESP32</title>
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta charset="utf-8">
+  <style>
+    body {
+      font-family: Arial, sans-serif;
+      text-align:center;
+      background:#f0f2f5;
+      margin:0;
+      padding:0;
+      color:#2c3e50;
+    }
+    h1 { color:#1a3c5a; padding:15px 0; margin:0; }
+    h2 { color:#34495e; border-bottom:2px solid #ddd; padding-bottom:10px; margin-top:35px; }
+    .container {
+      max-width: 1200px;
+      margin: 20px auto;
+      padding: 14px;
+      background:#fff;
+      border-radius:12px;
+      box-shadow:0 6px 20px rgba(0,0,0,0.1);
+    }
+    .grid { display:grid; grid-template-columns: repeat(auto-fit, minmax(180px,1fr)); gap:15px; padding: 10px 0 20px; }
+    .card {
+      background:#ecf0f1;
+      border-radius:10px;
+      box-shadow:0 2px 5px rgba(0,0,0,0.1);
+      padding:18px;
+    }
+    .card h3 { margin:0 0 8px; color:#2c3e50; font-size:1.05em; }
+    .value { font-size:2.1em; font-weight:800; color:#e74c3c; }
+
+    #ws_status { font-weight:700; }
+    .ok { color:#27ae60; }
+    .bad { color:#c0392b; }
+
+    #sd_warn_banner {
+      display:none; background:#c0392b; color:#fff; padding:12px;
+      border-radius:10px; margin:10px 0; font-weight:800;
+    }
+
+    .sd-wrap {
+      max-width: 860px;
+      margin: 0 auto;
+    }
+    .sd-card {
+      text-align: center;
+    }
+    .sd-grid {
+      display:grid;
+      grid-template-columns: 1fr 1fr;
+      gap:8px 18px;
+      align-items:center;
+      font-size: 0.98em;
+      max-width: 720px;
+      margin: 0 auto;
+      text-align: left;
+    }
+    .sd-grid div.label { color:#555; font-weight:600; }
+    .sd-grid div.valueCell {
+      color:#2c3e50;
+      font-weight:700;
+      word-break: break-word;
+    }
+    .sd-actions {
+      margin-top: 14px;
+      display:flex;
+      gap:10px;
+      flex-wrap:wrap;
+      justify-content:center;
+    }
+
+    .rele-controls-section {
+      display:grid;
+      grid-template-columns: minmax(320px,2fr) minmax(240px,1fr);
+      gap:15px;
+      margin: 0 auto;
+      max-width: 900px;
+    }
+    .rele-controls {
+      display:grid;
+      grid-template-columns: 1fr 1fr;
+      gap:12px;
+      align-items: stretch;
+    }
+    .rele-inputs { text-align:left; }
+    .rele-inputs label { display:block; margin:5px 0 5px; color:#555; font-size:.9em; }
+    .rele-inputs input {
+      width: calc(100% - 22px);
+      padding:10px;
+      border:1px solid #ddd;
+      border-radius:5px;
+      font-size:1em;
+      margin-bottom:10px;
+    }
+    .rele-buttons { display:flex; flex-direction:column; justify-content:space-around; }
+
+    .btn {
+      padding: 12px 14px;
+      font-size: 0.98em;
+      color:#fff;
+      border:none;
+      border-radius:6px;
+      cursor:pointer;
+      margin: 0;
+      font-weight:700;
+    }
+    #btn_run { background:#27ae60; }
+    #btn_stop { background:#e74c3c; }
+    #btn_closed { background:#f39c12; }
+
+    .btn-blue { background:#2980b9; }
+    .btn-dark { background:#34495e; }
+
+    .rele-on { color:#27ae60; font-weight:900; }
+    .rele-off { color:#e74c3c; font-weight:900; }
+
+    .charts {
+      display:grid;
+      grid-template-columns: repeat(auto-fit, minmax(420px,1fr));
+      gap:15px;
+      padding: 10px 0 25px;
+    }
+
+    canvas.chart {
+      width: 100%;
+      height: 320px;
+      background:#fff;
+      border-radius:10px;
+      display:block;
+    }
+
+    @media (max-width: 950px){
+      .rele-controls-section{ grid-template-columns: 1fr; }
+      .rele-controls{ grid-template-columns: 1fr; }
+      .charts{ grid-template-columns: 1fr; }
+      .sd-grid{ grid-template-columns: 1fr; text-align:center; }
+    }
+  </style>
+</head>
+<body>
+<div class="container">
+  <div id="sd_warn_banner">LA MEMORIA SD ESTA CASI LLENA</div>
+
+  <h1>Panel de Monitoreo - Analizador de Gases (ESP32)</h1>
+  <p>Estado Conexion: <span id="ws_status">Iniciando...</span></p>
+
+  <h2>Lecturas de Sensores</h2>
+  <div class="grid">
+    <div class="card"><h3>CO2 (ppm)</h3><div><span id="gas_co2" class="value">--</span></div></div>
+    <div class="card"><h3>CO (ppm)</h3><div><span id="gas_co" class="value">--</span></div></div>
+    <div class="card"><h3>H2S (ppm)</h3><div><span id="gas_h2s" class="value">--</span></div></div>
+    <div class="card"><h3>O2 (%VOL)</h3><div><span id="gas_o2" class="value">--</span></div></div>
+    <div class="card"><h3>CH4 (%LEL)</h3><div><span id="gas_ch4" class="value">--</span></div></div>
+  </div>
+
+  <h2>Estado MicroSD</h2>
+  <div class="sd-wrap">
+    <div class="card sd-card">
+      <h3>Grabacion</h3>
+      <div class="sd-grid">
+        <div class="label">SD OK</div><div class="valueCell" id="sd_ok">--</div>
+        <div class="label">Grabando</div><div class="valueCell" id="sd_writing">--</div>
+        <div class="label">Ultimo guardado</div><div class="valueCell" id="sd_last_ts">--</div>
+        <div class="label">Archivo actual</div><div class="valueCell" id="sd_file">--</div>
+        <div class="label">Uso SD</div><div class="valueCell" id="sd_used_pct">--</div>
+      </div>
+
+      <div class="sd-actions">
+        <button class="btn btn-blue" onclick="downloadToday()">Descargar CSV de hoy</button>
+        <button class="btn btn-dark" onclick="openFiles()">Ver archivos en SD</button>
+      </div>
+    </div>
+  </div>
+
+  <h2>Control de Rele</h2>
+  <div class="rele-controls-section">
+    <div class="card rele-controls">
+      <div class="rele-inputs">
+        <p style="font-size:1.05em; font-weight:800; margin:0 0 10px;">Configuracion de Ciclo</p>
+        <label for="ton">Tiempo ON (ms)</label>
+        <input type="number" id="ton" value="60000" min="10" placeholder="ej: 60000">
+        <label for="toff">Tiempo OFF (ms)</label>
+        <input type="number" id="toff" value="10000" min="0" placeholder="ej: 10000">
+      </div>
+      <div class="rele-buttons">
+        <button id="btn_run" class="btn" onclick="sendReleRun()">INICIAR CICLO</button>
+        <button id="btn_closed" class="btn" onclick="sendReleClosed()">ENCENDER (Continuo)</button>
+        <button id="btn_stop" class="btn" onclick="sendReleStop()">APAGAR (Parar)</button>
+      </div>
+    </div>
+
+    <div class="card">
+      <h3>Estado Actual</h3>
+      <p>Modo: <b id="rele_mode">--</b></p>
+      <p style="font-size:1.8em; margin: 14px 0;">Estado: <span id="rele_live_status" class="rele-off">--</span></p>
+      <p>T-ON: <b id="rele_cfg_on">--</b> ms<br>T-OFF: <b id="rele_cfg_off">--</b> ms</p>
+    </div>
+  </div>
+
+  <h2>Graficos (historial live)</h2>
+  <div class="charts">
+    <div class="card"><h3>CO2 (ppm)</h3><canvas class="chart" id="c_co2" width="1000" height="360"></canvas></div>
+    <div class="card"><h3>CO (ppm)</h3><canvas class="chart" id="c_co"  width="1000" height="360"></canvas></div>
+    <div class="card"><h3>H2S (ppm)</h3><canvas class="chart" id="c_h2s" width="1000" height="360"></canvas></div>
+    <div class="card"><h3>O2 (%VOL)</h3><canvas class="chart" id="c_o2"  width="1000" height="360"></canvas></div>
+    <div class="card"><h3>CH4 (%LEL)</h3><canvas class="chart" id="c_ch4" width="1000" height="360"></canvas></div>
+  </div>
+</div>
+
+<script>
+function setConn(ok){
+  const el = document.getElementById('ws_status');
+  if(ok){
+    el.innerText = "Conectado";
+    el.className = "ok";
+  }else{
+    el.innerText = "ERROR de Conexion";
+    el.className = "bad";
+  }
+}
+
+function downloadToday(){ window.location.href = "/download/today"; }
+function openFiles(){ window.location.href = "/files"; }
+
+function sendCommand(action, on_ms=0, off_ms=0) {
+  const url = `/control?action=${action}&on=${on_ms}&off=${off_ms}`;
+  fetch(url)
+    .then(r => r.text())
+    .then(_ => getStatus())
+    .catch(_ => setConn(false));
+}
+
+function sendReleRun() {
+  const on_ms = document.getElementById('ton').valueAsNumber || 0;
+  const off_ms = document.getElementById('toff').valueAsNumber || 0;
+  if (on_ms > 0) sendCommand("rele_run", on_ms, off_ms);
+}
+function sendReleStop() { sendCommand("rele_stop"); }
+function sendReleClosed() { sendCommand("rele_closed"); }
+
+function getStatus() {
+  fetch('/status')
+    .then(r => r.json())
+    .then(data => {
+      setConn(true);
+
+      document.getElementById('gas_co2').innerText = (data.CO2 ?? '--');
+      document.getElementById('gas_co').innerText  = (data.CO  ?? '--');
+      document.getElementById('gas_h2s').innerText = (data.H2S ?? '--');
+      document.getElementById('gas_ch4').innerText = (data.CH4 ?? '--');
+      document.getElementById('gas_o2').innerText  = (data.O2 === undefined || data.O2 === null) ? '--' : Number(data.O2).toFixed(1);
+
+      if (data.rele) {
+        document.getElementById('rele_mode').innerText = data.rele.mode;
+        const st = document.getElementById('rele_live_status');
+        const isOn = data.rele.rele_estado === 1;
+        st.innerText = isOn ? "ON" : "OFF";
+        st.className = isOn ? "rele-on" : "rele-off";
+      }
+
+      // NUEVO: Manejo del estado de la SD
+      if (data.sd) {
+        document.getElementById('sd_ok').innerText = data.sd.ok ? "SI" : "NO";
+        document.getElementById('sd_writing').innerText = data.sd.writing ? "OK" : "ERROR";
+        document.getElementById('sd_last_ts').innerText = data.sd.last_ts || "--";
+        document.getElementById('sd_file').innerText = data.sd.file || "--";
+        document.getElementById('sd_used_pct').innerText = (data.sd.used_pct >= 0) ? (data.sd.used_pct.toFixed(1) + " %") : "--";
+
+        // Alerta de SD llena [cite: 132]
+        const banner = document.getElementById('sd_warn_banner');
+        banner.style.display = (data.sd.warn === 1) ? "block" : "none";
+      }
+    })
+    .catch(_ => setConn(false));
+}
+
+function fitCanvasToDisplay(canvas){
+  const rect = canvas.getBoundingClientRect();
+  const dpr = window.devicePixelRatio || 1;
+
+  const displayW = Math.max(300, Math.floor(rect.width));
+  const displayH = Math.max(220, Math.floor(rect.height));
+
+  const needW = Math.floor(displayW * dpr);
+  const needH = Math.floor(displayH * dpr);
+
+  if (canvas.width !== needW || canvas.height !== needH) {
+    canvas.width = needW;
+    canvas.height = needH;
+  }
+  const ctx = canvas.getContext('2d');
+  ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+  return {ctx, W: displayW, H: displayH};
+}
+
+function drawLine(canvasId, arr, unit){
+  const c = document.getElementById(canvasId);
+  const {ctx, W, H} = fitCanvasToDisplay(c);
+
+  ctx.clearRect(0,0,W,H);
+
+  if(!arr || arr.length < 2){
+    ctx.fillStyle = "#555";
+    ctx.font = "16px Arial";
+    ctx.fillText("Sin datos", 12, 26);
+    return;
+  }
+
+  let mn = arr[0], mx = arr[0];
+  for(const v of arr){ if(v < mn) mn = v; if(v > mx) mx = v; }
+  if(mn === mx){ mx = mn + 1; }
+
+  const padL = 70, padR = 18, padT = 18, padB = 42;
+  const x0 = padL, y0 = padT, x1 = W - padR, y1 = H - padB;
+
+  ctx.fillStyle = "#ffffff";
+  ctx.fillRect(0,0,W,H);
+
+  ctx.strokeStyle = "#dfe6e9";
+  ctx.lineWidth = 1;
+  for(let i=0;i<4;i++){
+    const yy = y0 + i*(y1-y0)/3;
+    ctx.beginPath();
+    ctx.moveTo(x0, yy);
+    ctx.lineTo(x1, yy);
+    ctx.stroke();
+  }
+
+  ctx.strokeStyle = "#2c3e50";
+  ctx.lineWidth = 1.5;
+  ctx.beginPath();
+  ctx.moveTo(x0, y0);
+  ctx.lineTo(x0, y1);
+  ctx.lineTo(x1, y1);
+  ctx.stroke();
+
+  ctx.fillStyle = "#2c3e50";
+  ctx.font = "14px Arial";
+  ctx.fillText((mx).toFixed(1) + (unit||""), 8, y0 + 5);
+  ctx.fillText((((mx+mn)/2)).toFixed(1) + (unit||""), 8, (y0+y1)/2 + 5);
+  ctx.fillText((mn).toFixed(1) + (unit||""), 8, y1 + 5);
+
+  ctx.beginPath();
+  for(let i=0;i<arr.length;i++){
+    const x = x0 + (i*(x1-x0)/(arr.length-1));
+    const y = y0 + ((mx - arr[i])*(y1-y0)/(mx-mn));
+    if(i===0) ctx.moveTo(x,y);
+    else ctx.lineTo(x,y);
+  }
+  ctx.strokeStyle = "#e74c3c";
+  ctx.lineWidth = 2.5;
+  ctx.stroke();
+
+  if(arr.length <= 60){
+    ctx.fillStyle = "#c0392b";
+    for(let i=0;i<arr.length;i++){
+      const x = x0 + (i*(x1-x0)/(arr.length-1));
+      const y = y0 + ((mx - arr[i])*(y1-y0)/(mx-mn));
+      ctx.beginPath();
+      ctx.arc(x,y,2,0,Math.PI*2);
+      ctx.fill();
+    }
+  }
+
+  ctx.fillStyle = "#555";
+  ctx.font = "13px Arial";
+  ctx.fillText("n=" + arr.length, x1 - 45, y1 + 28);
+}
+
+function getHistory(){
+  fetch('/history?n=120')
+    .then(r => r.json())
+    .then(h => {
+      drawLine("c_co2", h.co2, "");
+      drawLine("c_co",  h.co,  "");
+      drawLine("c_h2s", h.h2s, "");
+      drawLine("c_o2",  h.o2,  "");
+      drawLine("c_ch4", h.ch4, "");
+    })
+    .catch(_ => {});
+}
+
+window.addEventListener('resize', () => {
+  getHistory();
+});
+
+setInterval(getStatus, 1000);
+setInterval(getHistory, 500); // acorde al muestreo (HIST_INTERVAL_MS)
+
+getStatus();
+getHistory();
+</script>
+</body>
+</html>
+)rawliteral";
